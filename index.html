@@ -1,0 +1,462 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>Pointage d'heures</title>
+<style>
+  :root { --bg:#0f172a; --card:#1e293b; --accent:#38bdf8; --ok:#34d399; --warn:#fbbf24; --bad:#f87171; --txt:#e2e8f0; --dim:#94a3b8; font-family:system-ui,sans-serif; }
+  * { box-sizing:border-box; margin:0; }
+  body { background:var(--bg); color:var(--txt); min-height:100vh; padding:16px; max-width:560px; margin:0 auto; }
+  h1 { font-size:1.3rem; margin-bottom:4px; }
+  h2 { font-size:.95rem; margin:4px 0 8px; color:var(--dim); }
+  .card { background:var(--card); border-radius:12px; padding:16px; margin-bottom:12px; }
+  .clock { font-size:2.2rem; font-variant-numeric:tabular-nums; text-align:center; margin:8px 0; }
+  .status { text-align:center; color:var(--dim); font-size:.9rem; margin-bottom:12px; }
+  .status.on { color:var(--ok); }
+  button { width:100%; padding:14px; border:none; border-radius:10px; font-size:1rem; font-weight:600; cursor:pointer; background:#334155; color:var(--txt); }
+  button:focus-visible, input:focus-visible, select:focus-visible, summary:focus-visible { outline:2px solid var(--accent); outline-offset:2px; }
+  #btnPunch { background:var(--accent); color:#0f172a; }
+  #btnPunch.out { background:var(--warn); }
+  .stats { display:flex; gap:8px; }
+  .stat { flex:1; background:var(--card); border-radius:10px; padding:10px; text-align:center; }
+  .stat b { display:block; font-size:1.1rem; font-variant-numeric:tabular-nums; }
+  .stat span { font-size:.72rem; color:var(--dim); }
+  table { width:100%; border-collapse:collapse; font-size:.85rem; }
+  td { padding:6px 4px; border-bottom:1px solid #334155; font-variant-numeric:tabular-nums; }
+  td:last-child { text-align:right; }
+  small { color:var(--dim); display:block; }
+  tr.click { cursor:pointer; }
+  .row2 { display:flex; gap:8px; margin-top:8px; }
+  .row2 > * { flex:1; }
+  input, select { background:#0f172a; border:1px solid #334155; color:var(--txt); border-radius:8px; padding:10px; width:100%; font-size:.95rem; }
+  label { font-size:.75rem; color:var(--dim); display:block; margin:8px 0 4px; }
+  .chk { display:flex; gap:8px; align-items:center; font-size:.9rem; color:var(--txt); margin:6px 0; }
+  .chk input { width:auto; }
+  .hint { color:var(--dim); font-size:.75rem; margin-top:8px; text-align:center; }
+  details summary { color:var(--accent); cursor:pointer; font-size:.9rem; margin-bottom:8px; }
+  .banner { border-radius:10px; padding:12px; margin-bottom:12px; font-size:.9rem; background:#422006; color:var(--warn); border:1px solid var(--warn); }
+  .banner.bad { background:#450a0a; color:var(--bad); border-color:var(--bad); }
+  .nav { display:flex; align-items:center; gap:8px; margin-bottom:12px; }
+  .nav button { width:48px; padding:8px; } .nav div { flex:1; text-align:center; font-size:.9rem; }
+  dialog { background:var(--card); color:var(--txt); border:1px solid #334155; border-radius:12px; padding:16px; width:min(92vw,420px); }
+  dialog::backdrop { background:rgba(0,0,0,.6); }
+</style>
+</head>
+<body>
+<h1>Pointage d'heures</h1>
+<div id="banners" style="margin-top:12px"></div>
+
+<div class="card">
+  <label for="project">Projet en cours</label>
+  <input id="project" list="projList" placeholder="Nom du projet" autocomplete="off" />
+  <label for="note">Note (optionnel)</label>
+  <input id="note" placeholder="Lieu, motif…" autocomplete="off" />
+  <label for="kind">Type</label>
+  <select id="kind"></select>
+  <div class="clock" id="now">--:--:--</div>
+  <div class="status" id="status">Non pointé</div>
+  <button id="btnPunch">Pointer l'arrivée</button>
+</div>
+
+<div class="stats">
+  <div class="stat"><b id="totDay">0h00</b><span>Aujourd'hui</span></div>
+  <div class="stat"><b id="totWeek">0h00</b><span>Semaine affichée</span></div>
+  <div class="stat"><b id="totLive">0h00</b><span>Pointage en cours</span></div>
+</div>
+
+<div class="card" style="margin-top:12px">
+  <div class="nav">
+    <button id="wPrev" aria-label="Semaine précédente">‹</button>
+    <div>Semaine du <b id="weekLabel"></b><small id="sentLabel"></small></div>
+    <button id="wNext" aria-label="Semaine suivante">›</button>
+  </div>
+  <table id="days"></table>
+  <h2 style="margin-top:14px">Par type</h2>
+  <table id="types"></table>
+  <button id="btnSend" style="background:var(--ok);color:#0f172a;margin-top:12px">Envoyer le rapport de cette semaine</button>
+  <div class="row2">
+    <button id="btnCsv" style="background:#818cf8;color:#0f172a">Export CSV (semaine)</button>
+    <button id="btnIcs">Rappel du vendredi</button>
+  </div>
+  <p class="hint">L'appli ne peut pas envoyer un mail toute seule : elle prépare le rapport et vous rappelle de l'envoyer. Un clic suffit ensuite.</p>
+</div>
+
+<div class="card">
+  <details>
+    <summary>Export d'une période (mois, trimestre…)</summary>
+    <div class="row2">
+      <div><label for="pFrom">Du</label><input type="date" id="pFrom" /></div>
+      <div><label for="pTo">Au (inclus)</label><input type="date" id="pTo" /></div>
+    </div>
+    <div class="row2">
+      <button id="pCur">Mois en cours</button>
+      <button id="pPrev">Mois précédent</button>
+    </div>
+    <button id="pGo" style="background:#818cf8;color:#0f172a;margin-top:8px">Exporter la période (CSV)</button>
+  </details>
+</div>
+
+<div class="card">
+  <details>
+    <summary>Ajouter des heures manuellement</summary>
+    <label for="mDate">Date</label><input type="date" id="mDate" />
+    <div class="row2">
+      <div><label for="mStart">Début</label><input type="time" id="mStart" /></div>
+      <div><label for="mEnd">Fin</label><input type="time" id="mEnd" /></div>
+    </div>
+    <label for="mProj">Projet</label><input id="mProj" list="projList" placeholder="Nom du projet" />
+    <label for="mNote">Note</label><input id="mNote" />
+    <label for="mKind">Type</label><select id="mKind"></select>
+    <button id="btnAdd" style="background:var(--ok);color:#0f172a;margin-top:10px">Ajouter</button>
+  </details>
+</div>
+
+<div class="card">
+  <h2>Historique (30 derniers) — touchez une ligne pour corriger</h2>
+  <table id="log"></table>
+</div>
+
+<div class="card">
+  <details>
+    <summary>Réglages et sauvegarde</summary>
+    <label for="sName">Votre nom (en-tête du rapport)</label><input id="sName" autocomplete="name" />
+    <label for="sTo">Destinataire du rapport</label><input id="sTo" type="email" autocomplete="off" />
+    <label>Types comptés dans le total d'heures</label>
+    <div id="sCounted"></div>
+    <label class="chk"><input type="checkbox" id="sAuto"> Télécharger une sauvegarde JSON à chaque envoi du rapport</label>
+    <div class="row2">
+      <button id="btnBackup">Sauvegarde (JSON)</button>
+      <button id="btnRestore">Restaurer</button>
+    </div>
+    <input type="file" id="fileRestore" accept=".json,application/json" style="display:none" />
+    <p class="hint" id="backupInfo"></p>
+    <button id="btnReset" style="background:#7f1d1d;margin-top:10px">Effacer toutes les données</button>
+    <p class="hint">Les données sont stockées dans ce navigateur uniquement. Faites une sauvegarde JSON au moins une fois par mois.</p>
+  </details>
+</div>
+
+<dialog id="dlg">
+  <h2>Corriger le pointage</h2>
+  <label for="eIn">Début</label><input type="datetime-local" id="eIn" />
+  <label for="eOut">Fin (vide = en cours)</label><input type="datetime-local" id="eOut" />
+  <label for="eProj">Projet</label><input id="eProj" list="projList" />
+  <label for="eNote">Note</label><input id="eNote" />
+  <label for="eKind">Type</label><select id="eKind"></select>
+  <div class="row2">
+    <button id="eDel" style="background:#7f1d1d">Supprimer</button>
+    <button id="eCancel">Annuler</button>
+    <button id="eSave" style="background:var(--accent);color:#0f172a">Enregistrer</button>
+  </div>
+</dialog>
+
+<datalist id="projList"></datalist>
+
+<script>
+'use strict';
+const KEY = 'pointage.v3', OLD = 'pointage.v2';
+const KINDS = ['Travail','Trajet','Repas','Absence','Formation','Autre'];
+const DAY = 86400000, MAX_H = 12;
+const $ = id => document.getElementById(id);
+const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const pad = n => String(n).padStart(2,'0');
+const fmtMin = t => Math.floor(t/60) + 'h' + pad(t%60);
+const mins = ms => Math.round(ms/60000);
+const hm = ts => new Date(ts).toLocaleTimeString('fr-FR',{hour:'2-digit',minute:'2-digit'});
+const iso = ts => { const x = new Date(ts); return x.getFullYear()+'-'+pad(x.getMonth()+1)+'-'+pad(x.getDate()); };
+const dtl = ts => iso(ts) + 'T' + hm(ts).replace('h',':');
+const dayStart = ts => { const x = new Date(ts); x.setHours(0,0,0,0); return x; };
+const addDays = (dt, n) => { const x = new Date(dt); x.setDate(x.getDate() + n); return x; };
+const monday = (ts = Date.now()) => addDays(dayStart(ts), -((new Date(ts).getDay() + 6) % 7));
+const nowMin = () => Math.floor(Date.now()/60000)*60000;
+const kindOf = s => s.kind || 'Travail';
+const dur = s => (s.out ?? Date.now()) - s.in;
+const uid = () => Date.now().toString(36) + Math.random().toString(36).slice(2,6);
+const projects = () => { const seen = new Map(); [...state.sessions].sort((a,b) => b.in - a.in).forEach(s => { const p = s.proj.trim(); if (p && !seen.has(p.toLowerCase())) seen.set(p.toLowerCase(), p); }); return [...seen.values()]; };
+const normProj = p => { p = p.trim().replace(/\s+/g,' '); return projects().find(x => x.toLowerCase() === p.toLowerCase()) || p; };
+
+let storageOk = true;
+function defaults() { return { sessions: [], settings: { name:'', to:'', counted:['Travail','Trajet','Formation'], autoBackup:true }, sent:{}, lastBackup:0 }; }
+function cleanSessions(arr) {
+  const out = []; let openSeen = false;
+  for (const s of Array.isArray(arr) ? arr : []) {
+    if (!s || !Number.isFinite(s.in)) continue;
+    const o = s.out === null || s.out === undefined ? null : s.out;
+    if (o !== null && (!Number.isFinite(o) || o < s.in)) continue;
+    if (o === null) { if (openSeen) continue; openSeen = true; }
+    out.push({ id: String(s.id || uid()), in: s.in, out: o, proj: String(s.proj || ''), note: String(s.note || '').slice(0,300), kind: KINDS.includes(s.kind) ? s.kind : 'Travail', manual: !!s.manual });
+  }
+  return out;
+}
+function load() {
+  const st = defaults();
+  try {
+    const raw = localStorage.getItem(KEY) || localStorage.getItem(OLD);
+    if (raw) {
+      const p = JSON.parse(raw);
+      st.sessions = cleanSessions(p.sessions);
+      if (p.settings) Object.assign(st.settings, p.settings);
+      if (p.sent && typeof p.sent === 'object') st.sent = p.sent;
+      st.lastBackup = Number(p.lastBackup) || 0;
+    }
+  } catch (e) { console.error(e); }
+  return st;
+}
+let state = load();
+function save() {
+  try { localStorage.setItem(KEY, JSON.stringify(state)); }
+  catch (e) { if (storageOk) alert("Impossible d'enregistrer les données (stockage plein ou bloqué). Faites une sauvegarde JSON maintenant."); storageOk = false; }
+}
+if (navigator.storage && navigator.storage.persist) navigator.storage.persist().catch(()=>{});
+const openSession = () => state.sessions.find(s => s.out === null);
+const counted = s => state.settings.counted.includes(kindOf(s));
+const inWeek = (s, mon) => s.in >= mon.getTime() && s.in < addDays(mon, 7).getTime();
+const wkey = ts => iso(monday(ts));
+function guardSent(...tss) {
+  const keys = [...new Set(tss.filter(Number.isFinite).map(wkey))].filter(k => state.sent[k]);
+  if (!keys.length) return true;
+  const lbl = keys.map(k => new Date(k + 'T00:00').toLocaleDateString('fr-FR')).join(', ');
+  if (!confirm('Le rapport de la semaine du ' + lbl + ' a déjà été envoyé. En modifiant ces heures, il repassera en « non envoyé » pour que vous puissiez le renvoyer. Continuer ?')) return false;
+  keys.forEach(k => delete state.sent[k]); return true;
+}
+
+let weekOff = 0;
+const curMon = () => addDays(monday(), 7*weekOff);
+
+function fillProjects() { $('projList').innerHTML = projects().map(p => `<option value="${esc(p)}">`).join(''); }
+function fillSelects() { for (const id of ['kind','mKind','eKind']) $(id).innerHTML = KINDS.map(k => `<option>${k}</option>`).join(''); }
+function fillSettings() {
+  $('sName').value = state.settings.name; $('sTo').value = state.settings.to; $('sAuto').checked = state.settings.autoBackup !== false;
+  $('sCounted').innerHTML = KINDS.map(k => `<label class="chk"><input type="checkbox" value="${k}" ${state.settings.counted.includes(k)?'checked':''}> ${k}</label>`).join('');
+}
+
+function banners() {
+  const b = [], o = openSession(), now = Date.now();
+  if (o && dur(o) > MAX_H*3600000) b.push(`<div class="banner bad">Un pointage est ouvert depuis ${fmtMin(mins(dur(o)))} (début ${esc(new Date(o.in).toLocaleDateString('fr-FR'))} ${hm(o.in)}). Oubli de départ ? Touchez-le dans l'historique pour le corriger.</div>`);
+  const thisMon = monday(), lastMon = addDays(thisMon, -7);
+  const dow = new Date(now).getDay();
+  if (state.sessions.some(s => inWeek(s, lastMon)) && !state.sent[iso(lastMon)])
+    b.push(`<div class="banner bad">Le rapport de la semaine du ${lastMon.toLocaleDateString('fr-FR')} n'a pas été envoyé.</div>`);
+  if ((dow === 5 || dow === 6 || dow === 0) && state.sessions.some(s => inWeek(s, thisMon)) && !state.sent[iso(thisMon)])
+    b.push(`<div class="banner">C'est ${dow===5?'vendredi':'la fin de semaine'} : pensez à envoyer le rapport de cette semaine.</div>`);
+  $('banners').innerHTML = b.join('');
+}
+
+function render() {
+  fillProjects();
+  const o = openSession(), now = Date.now(), mon = curMon(), ws = state.sessions.filter(s => inWeek(s, mon));
+  $('status').textContent = o ? 'En cours depuis ' + hm(o.in) + (o.proj ? ' • ' + o.proj : '') + (kindOf(o)!=='Travail' ? ' • ' + kindOf(o) : '') : 'Non pointé';
+  $('status').className = 'status' + (o ? ' on' : '');
+  $('btnPunch').textContent = o ? 'Pointer le départ' : "Pointer l'arrivée";
+  $('btnPunch').classList.toggle('out', !!o);
+
+  const today = iso(now);
+  let tDay = 0, tWeek = 0;
+  for (const s of state.sessions) if (counted(s) && iso(s.in) === today) tDay += mins(dur(s));
+  for (const s of ws) if (counted(s)) tWeek += mins(dur(s));
+  $('totDay').textContent = fmtMin(tDay); $('totWeek').textContent = fmtMin(tWeek);
+  $('totLive').textContent = o ? fmtMin(mins(dur(o))) : '0h00';
+  $('weekLabel').textContent = mon.toLocaleDateString('fr-FR');
+  $('sentLabel').textContent = state.sent[iso(mon)] ? 'Envoyé le ' + new Date(state.sent[iso(mon)]).toLocaleDateString('fr-FR') : 'Non envoyé';
+
+  const rows = [];
+  for (let i = 0; i < 7; i++) {
+    const day = addDays(mon, i), k = iso(day), ds = ws.filter(s => iso(s.in) === k);
+    const c = ds.filter(counted).reduce((a,s) => a + mins(dur(s)), 0);
+    const other = {}; ds.filter(s => !counted(s)).forEach(s => other[kindOf(s)] = (other[kindOf(s)]||0) + mins(dur(s)));
+    const oth = Object.entries(other).map(([n,m]) => `${esc(n)} ${fmtMin(m)}`).join(', ');
+    rows.push(`<tr><td>${day.toLocaleDateString('fr-FR',{weekday:'long',day:'numeric',month:'numeric'})}${k===today?' (aujourd\'hui)':''}${oth?`<small>${oth} (non compté)</small>`:''}</td><td>${ds.length?fmtMin(c):'-'}</td></tr>`);
+  }
+  rows.push(`<tr><td><b>Total compté</b></td><td><b>${fmtMin(tWeek)}</b></td></tr>`);
+  $('days').innerHTML = rows.join('');
+
+  const byKind = {}; ws.forEach(s => byKind[kindOf(s)] = (byKind[kindOf(s)]||0) + mins(dur(s)));
+  $('types').innerHTML = Object.entries(byKind).map(([k,m]) => `<tr><td>${esc(k)}${state.settings.counted.includes(k)?'':' <small style="display:inline">(non compté)</small>'}</td><td>${fmtMin(m)}</td></tr>`).join('') || '<tr><td style="color:#64748b">Aucune donnée</td></tr>';
+
+  const log = [...state.sessions].sort((a,b) => b.in - a.in).slice(0,30).map(s =>
+    `<tr class="click" data-id="${esc(s.id)}"><td>${new Date(s.in).toLocaleDateString('fr-FR',{weekday:'short',day:'2-digit',month:'2-digit'})} ${hm(s.in)} → ${s.out ? hm(s.out) : 'en cours'}${s.note ? `<small>${esc(s.note)}</small>` : ''}</td><td>${s.proj ? esc(s.proj)+' • ' : ''}${kindOf(s)!=='Travail' ? esc(kindOf(s))+' • ' : ''}${fmtMin(mins(dur(s)))}</td></tr>`);
+  $('log').innerHTML = log.join('') || '<tr><td style="color:#64748b">Aucun pointage</td></tr>';
+  $('backupInfo').textContent = state.lastBackup ? 'Dernière sauvegarde : ' + new Date(state.lastBackup).toLocaleDateString('fr-FR') : 'Aucune sauvegarde faite.';
+  banners();
+}
+
+function punch() {
+  const o = openSession();
+  if (o) { if (!guardSent(o.in)) return; o.out = Math.max(nowMin(), o.in); }
+  else {
+    if (!guardSent(nowMin())) return;
+    state.sessions.push({ id: uid(), in: nowMin(), out: null, proj: normProj($('project').value), kind: $('kind').value, note: $('note').value.trim() });
+    $('note').value = '';
+  }
+  save(); render();
+}
+
+function csvCell(c) {
+  let v = String(c ?? '');
+  if (/^[=+\-@\t\r]/.test(v)) v = "'" + v;
+  return '"' + v.replace(/"/g,'""') + '"';
+}
+function rangeData(a, b) {
+  const ws = state.sessions.filter(s => s.in >= a.getTime() && s.in < b.getTime()).sort((x,y) => x.in - y.in);
+  const tot = ws.filter(counted).reduce((t,s) => t + mins(dur(s)), 0);
+  return { ws, tot };
+}
+const reportData = mon => rangeData(mon, addDays(mon, 7));
+function csvString(mon) { return csvRange(mon, addDays(mon, 7), 'Rapport hebdomadaire', 'Semaine du ' + mon.toLocaleDateString('fr-FR')); }
+function csvRange(a, b, title, label) {
+  const { ws, tot } = rangeData(a, b), dec = m => (m/60).toFixed(2).replace('.',',');
+  const rows = [[title, label, state.settings.name], [],
+    ['Date','Jour','Type','Projet','Note','Début','Fin','Durée (h:min)','Durée (déc.)','Compté']];
+  for (const s of ws) { const m = mins(dur(s));
+    rows.push([iso(s.in), new Date(s.in).toLocaleDateString('fr-FR',{weekday:'long'}), kindOf(s), s.proj, s.note, hm(s.in), s.out ? hm(s.out) : 'en cours', fmtMin(m).replace('h',':'), dec(m), counted(s)?'Oui':'Non']); }
+  const agg = key => { const r = {}; ws.forEach(s => r[key(s)] = (r[key(s)]||0) + mins(dur(s))); return Object.entries(r); };
+  rows.push([], ['Totaux par projet']);
+  agg(s => s.proj || '(sans projet)').forEach(([k,m]) => rows.push([k, fmtMin(m), dec(m)]));
+  rows.push([], ['Totaux par type']);
+  agg(kindOf).forEach(([k,m]) => rows.push([k, fmtMin(m), dec(m)]));
+  rows.push([], ['Total compté', fmtMin(tot), dec(tot)]);
+  return '\uFEFF' + rows.map(r => r.map(csvCell).join(';')).join('\r\n');
+}
+function mailBody(mon) {
+  const { ws, tot } = reportData(mon), L = ['Bonjour,', '', 'Rapport d\'heures - semaine du ' + mon.toLocaleDateString('fr-FR') + (state.settings.name ? ' - ' + state.settings.name : ''), ''];
+  for (let i = 0; i < 7; i++) {
+    const k = iso(addDays(mon,i)), ds = ws.filter(s => iso(s.in) === k); if (!ds.length) continue;
+    L.push(addDays(mon,i).toLocaleDateString('fr-FR',{weekday:'long',day:'numeric',month:'numeric'}) + ' : ' + ds.map(s => (kindOf(s)!=='Travail'?kindOf(s)+' ':'') + (s.proj?s.proj+': ':'') + hm(s.in) + '-' + (s.out?hm(s.out):'en cours') + (s.note ? ' [' + s.note + ']' : '')).join(', ') + '  (' + fmtMin(ds.filter(counted).reduce((a,s)=>a+mins(dur(s)),0)) + ')');
+  }
+  L.push('', 'Total : ' + fmtMin(tot), '', 'Cordialement');
+  return L.join('\n');
+}
+function download(name, text, type) {
+  const a = document.createElement('a'), url = URL.createObjectURL(new Blob([text], {type}));
+  a.href = url; a.download = name; document.body.appendChild(a); a.click(); a.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 10000);
+}
+function markSent(mon) { if (confirm('Marquer la semaine du ' + mon.toLocaleDateString('fr-FR') + ' comme envoyée ?')) { state.sent[iso(mon)] = Date.now(); save(); render(); } }
+
+async function sendReport() {
+  const mon = curMon(), { ws } = reportData(mon);
+  if (!ws.length) return alert('Aucune heure pour cette semaine.');
+  if (ws.some(s => s.out === null) && !confirm('Un pointage est encore ouvert : il sera compté jusqu\'à maintenant. Continuer ?')) return;
+  if (state.settings.autoBackup !== false) backup();
+  const subject = 'Rapport heures - semaine du ' + mon.toLocaleDateString('fr-FR') + (state.settings.name ? ' - ' + state.settings.name : '');
+  const name = 'rapport_heures_' + iso(mon) + '.csv', csv = csvString(mon);
+  try {
+    const file = new File([csv], name, { type: 'text/csv' });
+    if (navigator.canShare && navigator.canShare({ files: [file] })) {
+      await navigator.share({ files: [file], title: subject, text: mailBody(mon) });
+      return markSent(mon);
+    }
+  } catch (e) { if (e && e.name === 'AbortError') return; }
+  download(name, csv, 'text/csv;charset=utf-8');
+  setTimeout(() => {
+    location.href = 'mailto:' + encodeURIComponent(state.settings.to) + '?subject=' + encodeURIComponent(subject) + '&body=' + encodeURIComponent(mailBody(mon) + '\n\n(Joindre le fichier ' + name + ' téléchargé.)');
+    setTimeout(() => markSent(mon), 1500);
+  }, 600);
+}
+
+function fridayReminder() {
+  const d = new Date(); d.setHours(16,30,0,0); d.setDate(d.getDate() + ((5 - d.getDay() + 7) % 7));
+  const stamp = d.getFullYear()+pad(d.getMonth()+1)+pad(d.getDate())+'T163000';
+  const url = /^https?:/.test(location.href) ? '\\nOuvrir : ' + location.href : '';
+  download('rappel_rapport_heures.ics', ['BEGIN:VCALENDAR','VERSION:2.0','PRODID:-//pointage//FR','BEGIN:VEVENT','UID:pointage-vendredi@local','DTSTAMP:' + stamp,'DTSTART:' + stamp,'DURATION:PT15M','RRULE:FREQ=WEEKLY;BYDAY=FR','SUMMARY:Envoyer le rapport d\'heures','DESCRIPTION:Ouvrir Pointage d\'heures et envoyer le rapport de la semaine.' + url,'BEGIN:VALARM','TRIGGER:PT0M','ACTION:DISPLAY','DESCRIPTION:Rapport d\'heures','END:VALARM','END:VEVENT','END:VCALENDAR'].join('\r\n'), 'text/calendar');
+}
+
+// --- Saisie manuelle et correction ---
+function overlaps(t1, t2, ignoreId) { return state.sessions.some(s => s.id !== ignoreId && s.in < t2 && (s.out ?? Date.now()) > t1); }
+function checkRange(t1, t2, id) {
+  if (!Number.isFinite(t1) || !Number.isFinite(t2) || t2 <= t1) { alert('La fin doit être après le début.'); return false; }
+  if (t2 - t1 > MAX_H*3600000 && !confirm('Durée de plus de ' + MAX_H + ' h. Confirmer ?')) return false;
+  if (overlaps(t1, t2, id) && !confirm('Cette période chevauche un autre pointage (heures comptées en double). Confirmer ?')) return false;
+  return true;
+}
+$('btnAdd').onclick = () => {
+  const dt = $('mDate').value, a = $('mStart').value, b = $('mEnd').value;
+  if (!dt || !a || !b) return alert('Renseignez date, début et fin.');
+  const t1 = new Date(dt + 'T' + a).getTime(); let t2 = new Date(dt + 'T' + b).getTime();
+  if (t2 <= t1) t2 = new Date(addDays(new Date(dt + 'T' + b), 1)).getTime();
+  if (!checkRange(t1, t2) || !guardSent(t1)) return;
+  state.sessions.push({ id: uid(), in: t1, out: t2, proj: normProj($('mProj').value), kind: $('mKind').value, note: $('mNote').value.trim(), manual: true });
+  save(); render(); $('mStart').value = $('mEnd').value = $('mProj').value = $('mNote').value = '';
+};
+let editId = null;
+$('log').onclick = e => {
+  const tr = e.target.closest('tr[data-id]'); if (!tr) return;
+  const s = state.sessions.find(x => x.id === tr.dataset.id); if (!s) return;
+  editId = s.id; $('eIn').value = dtl(s.in); $('eOut').value = s.out ? dtl(s.out) : '';
+  $('eProj').value = s.proj; $('eNote').value = s.note || ''; $('eKind').value = kindOf(s); $('dlg').showModal();
+};
+$('eCancel').onclick = () => $('dlg').close();
+$('eDel').onclick = () => { const s = state.sessions.find(x => x.id === editId); if (s && confirm('Supprimer ce pointage ?') && guardSent(s.in)) { state.sessions = state.sessions.filter(x => x.id !== editId); save(); render(); $('dlg').close(); } };
+$('eSave').onclick = () => {
+  const s = state.sessions.find(x => x.id === editId); if (!s) return $('dlg').close();
+  const t1 = new Date($('eIn').value).getTime(), outV = $('eOut').value, t2 = outV ? new Date(outV).getTime() : null;
+  if (t2 !== null ? !checkRange(t1, t2, s.id) : !Number.isFinite(t1)) return;
+  if (t2 === null && state.sessions.some(x => x.id !== s.id && x.out === null)) return alert('Un autre pointage est déjà en cours.');
+  if (!guardSent(s.in, t1)) return;
+  Object.assign(s, { in: t1, out: t2, proj: normProj($('eProj').value), kind: $('eKind').value, note: $('eNote').value.trim() });
+  save(); render(); $('dlg').close();
+};
+
+// --- Réglages, sauvegarde ---
+$('sName').oninput = () => { state.settings.name = $('sName').value.trim(); save(); };
+$('sTo').oninput = () => { state.settings.to = $('sTo').value.trim(); save(); };
+$('sCounted').onchange = () => { state.settings.counted = [...$('sCounted').querySelectorAll('input:checked')].map(i => i.value); save(); render(); };
+$('sAuto').onchange = () => { state.settings.autoBackup = $('sAuto').checked; save(); };
+function backup() {
+  download('sauvegarde_pointage_' + iso(Date.now()) + '.json', JSON.stringify({ app:'pointage-heures', version:3, exportedAt:new Date().toISOString(), sessions:state.sessions, settings:state.settings, sent:state.sent }, null, 2), 'application/json');
+  state.lastBackup = Date.now(); save(); render();
+}
+$('btnBackup').onclick = backup;
+$('btnRestore').onclick = () => $('fileRestore').click();
+$('fileRestore').onchange = e => {
+  const f = e.target.files[0]; if (!f) return;
+  const r = new FileReader();
+  r.onload = () => {
+    try {
+      const data = JSON.parse(r.result), sessions = cleanSessions(data.sessions);
+      if (!Array.isArray(data.sessions)) throw new Error('format');
+      if (!confirm('Remplacer les données actuelles par celles du fichier (' + sessions.length + ' sessions valides sur ' + data.sessions.length + ') ?')) return;
+      try { localStorage.setItem(KEY + '.avant-restauration', JSON.stringify(state)); } catch (_) {}
+      state = defaults(); state.sessions = sessions;
+      if (data.settings) Object.assign(state.settings, data.settings);
+      if (data.sent && typeof data.sent === 'object') state.sent = data.sent;
+      save(); fillSettings(); render(); alert('Restauration terminée.');
+    } catch (err) { alert('Fichier de sauvegarde invalide.'); }
+  };
+  r.readAsText(f); e.target.value = '';
+};
+$('btnReset').onclick = () => {
+  if (!confirm('Effacer tous les pointages ? Une sauvegarde JSON va d\'abord être téléchargée.')) return;
+  backup(); state = Object.assign(defaults(), { settings: state.settings }); save(); render();
+};
+
+// --- Export d'une période ---
+function setPeriod(a, b) { $('pFrom').value = iso(a); $('pTo').value = iso(addDays(b, -1)); }
+$('pCur').onclick = () => { const n = new Date(); setPeriod(new Date(n.getFullYear(), n.getMonth(), 1), new Date(n.getFullYear(), n.getMonth()+1, 1)); };
+$('pPrev').onclick = () => { const n = new Date(); setPeriod(new Date(n.getFullYear(), n.getMonth()-1, 1), new Date(n.getFullYear(), n.getMonth(), 1)); };
+$('pGo').onclick = () => {
+  if (!$('pFrom').value || !$('pTo').value) return alert('Renseignez les deux dates.');
+  const a = new Date($('pFrom').value + 'T00:00'), b = addDays(new Date($('pTo').value + 'T00:00'), 1);
+  if (b <= a) return alert('La date de fin doit être après la date de début.');
+  if (!rangeData(a, b).ws.length) return alert('Aucune heure sur cette période.');
+  const last = addDays(b, -1);
+  download('rapport_heures_' + iso(a) + '_au_' + iso(last) + '.csv', csvRange(a, b, "Rapport d'heures", 'Période du ' + a.toLocaleDateString('fr-FR') + ' au ' + last.toLocaleDateString('fr-FR')), 'text/csv;charset=utf-8');
+};
+
+// --- Démarrage ---
+$('project').value = localStorage.getItem('pointage.proj') || '';
+$('project').oninput = () => localStorage.setItem('pointage.proj', $('project').value);
+$('btnPunch').onclick = punch; $('btnSend').onclick = sendReport;
+$('btnCsv').onclick = () => download('rapport_heures_' + iso(curMon()) + '.csv', csvString(curMon()), 'text/csv;charset=utf-8');
+$('btnIcs').onclick = fridayReminder;
+$('wPrev').onclick = () => { weekOff--; render(); };
+$('wNext').onclick = () => { if (weekOff < 0) { weekOff++; render(); } };
+$('mDate').value = iso(Date.now()); $('pCur').onclick();
+fillSelects(); fillSettings(); render();
+window.addEventListener('storage', e => { if (e.key === KEY) { state = load(); fillSettings(); render(); } });
+document.addEventListener('visibilitychange', () => { if (!document.hidden) render(); });
+const tick = () => { $('now').textContent = new Date().toLocaleTimeString('fr-FR'); };
+tick(); setInterval(tick, 1000); setInterval(render, 30000);
+</script>
+</body>
+</html>
