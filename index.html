@@ -81,6 +81,7 @@
   <h2 style="margin-top:14px">Par type</h2>
   <table id="types"></table>
   <button id="btnSend" style="background:var(--ok);color:#0f172a;margin-top:12px">Envoyer le rapport de cette semaine</button>
+  <div class="hint" id="sendTo"></div>
   <p class="hint">L'appli ne peut pas envoyer un mail toute seule : elle prépare le rapport et vous rappelle de l'envoyer. Un clic suffit ensuite.</p>
 </div>
 
@@ -123,10 +124,12 @@
   <details>
     <summary>Réglages et sauvegarde</summary>
     <label for="sName">Votre nom (en-tête du rapport)</label><input id="sName" autocomplete="name" />
-    <label for="sTo">Destinataire du rapport</label><input id="sTo" type="email" autocomplete="off" />
+    <label for="sTo">Destinataire du rapport</label><input id="sTo" type="email" multiple autocomplete="off" placeholder="adresse@exemple.fr (plusieurs : séparées par une virgule)" />
         <label>Types comptés dans le total d'heures</label>
     <div id="sCounted"></div>
     <label class="chk"><input type="checkbox" id="sGeo"> Enregistrer la position au pointage (arrivée et départ)</label>
+    <button id="btnGeoTest" style="margin-top:6px;padding:10px;font-size:.9rem">Tester la position</button>
+    <div class="hint" id="geoTest" style="text-align:left;white-space:pre-line"></div>
     <label class="chk"><input type="checkbox" id="sAuto"> Télécharger une sauvegarde JSON à chaque envoi du rapport</label>
     <div class="row2">
       <button id="btnBackup">Sauvegarde (JSON)</button>
@@ -179,7 +182,13 @@ const dur = s => (s.out ?? Date.now()) - s.in;
 const mapUrl = g => 'https://www.google.com/maps?q=' + g.lat + ',' + g.lon;
 const geoLinks = s => (s.gin || s.gout) ? '<small>' + [s.gin && `<a href="${mapUrl(s.gin)}" target="_blank" rel="noopener">arrivée</a>`, s.gout && `<a href="${mapUrl(s.gout)}" target="_blank" rel="noopener">départ</a>`].filter(Boolean).join(' · ') + '</small>' : '';
 let geoTimer;
-function geoMsg(t) { $('geoMsg').textContent = t; clearTimeout(geoTimer); geoTimer = setTimeout(() => { $('geoMsg').textContent = ''; }, 7000); }
+function geoMsg(t, ms = 7000) { $('geoMsg').textContent = t; clearTimeout(geoTimer); geoTimer = setTimeout(() => { $('geoMsg').textContent = ''; }, ms); }
+function geoWhy(code) {
+  if (window.self !== window.top) return "La page est ouverte dans un aperçu intégré (app, mail, visionneuse) qui bloque la position : ouvrez-la dans Safari ou Chrome.";
+  if (location.protocol === 'file:') return "La page est ouverte comme simple fichier : la position est souvent bloquée. Utilisez l'adresse https:// de la page.";
+  if (code === 1) return "Position bloquée pour ce site : autorisez-la dans les réglages du navigateur et du téléphone (voir « Tester la position » dans les réglages).";
+  return 'Position indisponible (signal GPS ou réseau insuffisant).';
+}
 function grabPos(id, field) {
   if (state.settings.geo === false) return;
   if (!navigator.geolocation || !window.isSecureContext) return geoMsg('Position indisponible (page non sécurisée).');
@@ -188,7 +197,7 @@ function grabPos(id, field) {
     const s = state.sessions.find(x => x.id === id); if (!s) return;
     s[field] = { lat: +pos.coords.latitude.toFixed(5), lon: +pos.coords.longitude.toFixed(5), acc: Math.round(pos.coords.accuracy) };
     save(); render(); geoMsg('Position enregistrée (±' + s[field].acc + ' m).');
-  }, err => geoMsg(err.code === 1 ? 'Position refusée : autorisez la localisation pour ce site.' : 'Position indisponible.'),
+  }, err => geoMsg(geoWhy(err.code), 20000),
   { enableHighAccuracy: true, timeout: 10000, maximumAge: 30000 });
 }
 const uid = () => Date.now().toString(36) + Math.random().toString(36).slice(2,6);
@@ -196,7 +205,7 @@ const projects = () => { const seen = new Map(); [...state.sessions].sort((a,b) 
 const normProj = p => { p = p.trim().replace(/\s+/g,' '); return projects().find(x => x.toLowerCase() === p.toLowerCase()) || p; };
 
 let storageOk = true;
-function defaults() { return { sessions: [], settings: { name:'', to:'', counted:['Travail','Formation'], autoBackup:true, geo:true }, sent:{}, lastBackup:0 }; }
+function defaults() { return { sessions: [], settings: { name:'', to:'', counted:['Travail','Formation'], autoBackup:true, geo:true }, sent:{}, pending:null, lastBackup:0 }; }
 const geoOk = g => g && Number.isFinite(g.lat) && Number.isFinite(g.lon) && Math.abs(g.lat) <= 90 && Math.abs(g.lon) <= 180 ? { lat: g.lat, lon: g.lon, acc: Number.isFinite(g.acc) ? g.acc : 0 } : null;
 function cleanSessions(arr) {
   const out = []; let openSeen = false;
@@ -218,6 +227,7 @@ function load() {
       st.sessions = cleanSessions(p.sessions);
       if (p.settings) Object.assign(st.settings, p.settings);
       if (p.sent && typeof p.sent === 'object') st.sent = p.sent;
+      st.pending = typeof p.pending === 'string' ? p.pending : null;
       st.lastBackup = Number(p.lastBackup) || 0;
     }
   } catch (e) { console.error(e); }
@@ -253,6 +263,7 @@ function fillSettings() {
 
 function banners() {
   const b = [], o = openSession(), now = Date.now();
+  if (state.pending && !state.sent[state.pending]) b.push(`<div class="banner">Le rapport de la semaine du ${esc(new Date(state.pending + 'T00:00').toLocaleDateString('fr-FR'))} a-t-il bien été envoyé ?<div class="row2"><button data-act="sent" style="padding:10px;background:var(--ok);color:#0f172a">Oui, envoyé</button><button data-act="notsent" style="padding:10px">Non</button></div></div>`);
   if (o && dur(o) > MAX_H*3600000) b.push(`<div class="banner bad">Un pointage est ouvert depuis ${fmtMin(mins(dur(o)))} (début ${esc(new Date(o.in).toLocaleDateString('fr-FR'))} ${hm(o.in)}). Oubli de départ ? Touchez-le dans l'historique pour le corriger.</div>`);
   const thisMon = monday(), lastMon = addDays(thisMon, -7);
   const dow = new Date(now).getDay();
@@ -279,7 +290,9 @@ function render() {
   $('othDay').textContent = fmtMin(oDay); $('othWeek').textContent = fmtMin(oWeek);
   $('totLive').textContent = o ? fmtMin(mins(dur(o))) : '0h00';
   $('weekLabel').textContent = mon.toLocaleDateString('fr-FR');
-  $('sentLabel').textContent = state.sent[iso(mon)] ? 'Envoyé le ' + new Date(state.sent[iso(mon)]).toLocaleDateString('fr-FR') : 'Non envoyé';
+  const sentTs = state.sent[iso(mon)];
+  $('sentLabel').innerHTML = (sentTs ? 'Envoyé le ' + new Date(sentTs).toLocaleDateString('fr-FR') : 'Non envoyé') + ' · <a href="#" id="sentToggle">' + (sentTs ? 'remettre en non envoyé' : 'marquer comme envoyé') + '</a>';
+  $('sendTo').textContent = state.settings.to ? 'Destinataire : ' + state.settings.to + ' (copié au moment de l\'envoi : collez-le dans « À » si le mail ne le remplit pas)' : 'Aucun destinataire défini (Réglages et sauvegarde).';
 
   const rows = [];
   for (let i = 0; i < 7; i++) {
@@ -356,7 +369,8 @@ function download(name, text, type) {
   a.href = url; a.download = name; document.body.appendChild(a); a.click(); a.remove();
   setTimeout(() => URL.revokeObjectURL(url), 10000);
 }
-function markSent(mon) { if (confirm('Marquer la semaine du ' + mon.toLocaleDateString('fr-FR') + ' comme envoyée ?')) { state.sent[iso(mon)] = Date.now(); save(); render(); } }
+function markPending(mon) { state.pending = iso(mon); save(); render(); }
+const mailTo = () => state.settings.to.split(/[;,\s]+/).filter(Boolean).map(encodeURIComponent).join(',');
 
 async function sendReport() {
   const mon = curMon(), { ws } = reportData(mon);
@@ -368,14 +382,15 @@ async function sendReport() {
   try {
     const file = new File([csv], name, { type: 'text/csv' });
     if (navigator.canShare && navigator.canShare({ files: [file] })) {
+      if (state.settings.to && navigator.clipboard) navigator.clipboard.writeText(state.settings.to).catch(() => {});
       await navigator.share({ files: [file], title: subject, text: mailBody(mon) });
-      return markSent(mon);
+      return markPending(mon);
     }
   } catch (e) { if (e && e.name === 'AbortError') return; }
   download(name, csv, 'text/csv;charset=utf-8');
   setTimeout(() => {
-    location.href = 'mailto:' + encodeURIComponent(state.settings.to) + '?subject=' + encodeURIComponent(subject) + '&body=' + encodeURIComponent(mailBody(mon) + '\n\n(Joindre le fichier ' + name + ' téléchargé.)');
-    setTimeout(() => markSent(mon), 1500);
+    markPending(mon);
+    location.href = 'mailto:' + mailTo() + '?subject=' + encodeURIComponent(subject) + '&body=' + encodeURIComponent(mailBody(mon) + '\n\n(Joindre le fichier ' + name + ' téléchargé.)');
   }, 600);
 }
 
@@ -421,8 +436,32 @@ $('eSave').onclick = () => {
 
 // --- Réglages, sauvegarde ---
 $('sName').oninput = () => { state.settings.name = $('sName').value.trim(); save(); };
-$('sTo').oninput = () => { state.settings.to = $('sTo').value.trim(); save(); };
+$('sTo').oninput = () => { state.settings.to = $('sTo').value.trim(); save(); render(); };
+$('banners').onclick = e => {
+  const b = e.target.closest('button[data-act]'); if (!b || !state.pending) return;
+  if (b.dataset.act === 'sent') state.sent[state.pending] = Date.now();
+  state.pending = null; save(); render();
+};
+$('sentLabel').onclick = e => {
+  if (!e.target.closest('#sentToggle')) return; e.preventDefault();
+  const k = iso(curMon()); if (state.sent[k]) delete state.sent[k]; else state.sent[k] = Date.now();
+  if (state.pending === k) state.pending = null; save(); render();
+};
 $('sCounted').onchange = () => { state.settings.counted = [...$('sCounted').querySelectorAll('input:checked')].map(i => i.value); save(); render(); };
+$('btnGeoTest').onclick = async () => {
+  const out = $('geoTest'), L = [];
+  L.push('Adresse : ' + location.protocol + '//' + (location.host || '(fichier local)'));
+  L.push('Connexion sécurisée : ' + (window.isSecureContext ? 'oui' : 'non'));
+  L.push('Page intégrée dans une autre page : ' + (window.self !== window.top ? 'oui (bloque la position)' : 'non'));
+  try { const r = await navigator.permissions.query({ name: 'geolocation' }); L.push('Autorisation du site : ' + ({ granted: 'accordée', denied: 'refusée', prompt: 'à demander' }[r.state] || r.state)); }
+  catch (e) { L.push('Autorisation du site : état inconnu'); }
+  if (!navigator.geolocation) { out.textContent = L.join('\n') + '\nPosition non prise en charge par ce navigateur.'; return; }
+  out.textContent = L.join('\n') + '\nTest en cours…';
+  navigator.geolocation.getCurrentPosition(
+    pos => { out.textContent = L.join('\n') + '\nRésultat : OK (±' + Math.round(pos.coords.accuracy) + ' m)'; },
+    err => { out.textContent = L.join('\n') + '\nRésultat : ' + geoWhy(err.code); },
+    { enableHighAccuracy: true, timeout: 10000 });
+};
 $('sGeo').onchange = () => { state.settings.geo = $('sGeo').checked; save(); };
 $('sAuto').onchange = () => { state.settings.autoBackup = $('sAuto').checked; save(); };
 function backup() {
